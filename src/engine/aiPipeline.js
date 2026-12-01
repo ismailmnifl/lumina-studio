@@ -9,8 +9,10 @@ import * as ort from 'onnxruntime-web';
 import { getModelBuffer } from './modelStore.js';
 import { detectFaces, extractAlignedFace512 } from './faceAlign.js';
 
-// Configure ONNX Runtime Web static assets copied by Vite
-ort.env.wasm.wasmPaths = '/ort/';
+// Load exact matching ONNX Runtime WASM binaries from jsDelivr CDN
+// so Cloudflare Pages never hits the 25 MiB per-file limit
+const ortVersion = typeof __ORT_VERSION__ !== 'undefined' ? __ORT_VERSION__ : '1.31.1';
+ort.env.wasm.wasmPaths = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ortVersion}/dist/`;
 ort.env.wasm.simd = true;
 if (!window.crossOriginIsolated) {
   ort.env.wasm.numThreads = 1;
@@ -184,8 +186,6 @@ function computeSafeInputCanvas(sourceImage, targetScale) {
   const origW = sourceImage.naturalWidth || sourceImage.width;
   const origH = sourceImage.naturalHeight || sourceImage.height;
 
-  // Real-ESRGAN always runs at 4x natively; if user selected 2x, we run on full or capped input
-  // and cleanly downsample final canvas to targetScale * orig (capped safely).
   const maxInputEdgeFor4x = Math.floor(maxOutputEdge / 4);
   let workW = origW;
   let workH = origH;
@@ -197,7 +197,6 @@ function computeSafeInputCanvas(sourceImage, targetScale) {
     workH = Math.max(32, Math.round(workH * ratio));
   }
 
-  // Ensure 4x pixels also obey maxOutputPixels
   const outPixels4x = workW * 4 * workH * 4;
   if (outPixels4x > maxOutputPixels) {
     const ratio = Math.sqrt(maxOutputPixels / outPixels4x);
@@ -213,7 +212,6 @@ function computeSafeInputCanvas(sourceImage, targetScale) {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(sourceImage, 0, 0, workW, workH);
 
-  // Desired display output size
   let outW = Math.round(origW * targetScale);
   let outH = Math.round(origH * targetScale);
   const outLong = Math.max(outW, outH);
@@ -258,7 +256,6 @@ async function runTiledEsrgan4x(session, inputCanvas, onTileProgress, signal) {
     if (y + tileSize >= inH) break;
   }
 
-  // Float accumulators for seamless overlap averaging
   const accumRGB = new Float32Array(outW * outH * 3);
   const accumWeight = new Float32Array(outW * outH);
 
@@ -332,7 +329,6 @@ async function runTiledEsrgan4x(session, inputCanvas, onTileProgress, signal) {
       doneTiles++;
       onTileProgress?.(doneTiles, totalTiles);
 
-      // Yield briefly so UI animations and touch cancel remain responsive
       await new Promise((r) => setTimeout(r, 0));
     }
   }
@@ -386,9 +382,6 @@ async function runGfpganFace(session, faceCanvas512) {
 
 /**
  * Full Restoration Pipeline
- * Returns { upscaledBaseCanvas, restoredFaces, faceCount, width, height }
- * where restoredFaces holds 512x512 restored face canvases + transforms scaled
- * to the final output resolution so Face Identity Blend works in real time.
  */
 export async function runAiRestoration({
   sourceImage,
@@ -399,7 +392,6 @@ export async function runAiRestoration({
 }) {
   const { workCanvas, outW, outH } = computeSafeInputCanvas(sourceImage, scale);
 
-  // Step 1: Face Detection (if Face AI enabled)
   let detections = [];
   if (enableFaceAI) {
     onProgress?.({
@@ -411,7 +403,6 @@ export async function runAiRestoration({
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   }
 
-  // Step 2: Background & Detail Super-Resolution (Real-ESRGAN x4v3)
   const esrganSession = await getSession('esrgan', onProgress, signal);
 
   onProgress?.({
@@ -435,7 +426,6 @@ export async function runAiRestoration({
     signal
   );
 
-  // Resize raw 4x output cleanly to target output dimensions (outW x outH)
   const upscaledBaseCanvas = document.createElement('canvas');
   upscaledBaseCanvas.width = outW;
   upscaledBaseCanvas.height = outH;
@@ -444,7 +434,6 @@ export async function runAiRestoration({
   baseCtx.imageSmoothingQuality = 'high';
   baseCtx.drawImage(raw4xCanvas, 0, 0, outW, outH);
 
-  // Step 3: Aligned Face Restoration (GFPGAN v1.4)
   const restoredFaces = [];
   if (enableFaceAI && detections.length > 0) {
     const gfpganSession = await getSession('gfpgan', (prog) => {
@@ -458,7 +447,6 @@ export async function runAiRestoration({
     const scaleY = outH / workCanvas.height;
     const avgScale = (scaleX + scaleY) * 0.5;
 
-    // Cap to top 8 faces in group shots for mobile memory predictability
     const targetFaces = detections.slice(0, 8);
 
     for (let i = 0; i < targetFaces.length; i++) {
@@ -471,12 +459,9 @@ export async function runAiRestoration({
       });
 
       const det = targetFaces[i];
-      // Extract aligned face from the sharp upscaled base if face was tiny, or workCanvas
       const { faceCanvas, transform } = extractAlignedFace512(workCanvas, det);
       const restored512Canvas = await runGfpganFace(gfpganSession, faceCanvas);
 
-      // Map workCanvas transform into final outW x outH coordinate space:
-      // M_out(x_out, y_out) = M_work(x_out / avgScale, y_out / avgScale)
       const scaledTransform = {
         a: transform.a / avgScale,
         b: transform.b / avgScale,

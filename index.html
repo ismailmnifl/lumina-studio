@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
   />
   <meta name="theme-color" content="#09090b" id="metaThemeColor" />
-  <meta name="description" content="Lumina Studio — Privacy-first on-device AI photo restoration, face enhancement, and 4x super-resolution powered by WebGPU." />
+  <meta name="description" content="Lumina Studio — Privacy-first on-device AI photo restoration, portrait mode, and 4x super-resolution powered by WebGPU." />
 
   <!-- iOS Safari Standalone PWA Support -->
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -18,7 +18,6 @@
   <link rel="manifest" href="/manifest.json" />
   <title>Lumina Studio — AI Photo Restoration</title>
 
-  <!-- Modern Typography -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -26,7 +25,6 @@
     rel="stylesheet"
   />
 
-  <!-- Prevent theme flash before CSS loads & synthesize crisp 180x180 iOS Home Screen PNG icon -->
   <script>
     (function () {
       const saved = localStorage.getItem('lumina-theme');
@@ -104,7 +102,7 @@
 
         <div class="hw-pill" id="hwBadge" title="Local AI compute backend">
           <span class="hw-dot"></span>
-          <span id="hwBadgeText">Checking GPU…</span>
+          <span id="hwBadgeText">GPU</span>
         </div>
       </div>
 
@@ -153,7 +151,7 @@
             </div>
             <h1>Studio-Grade AI Photo Restoration</h1>
             <p class="empty-subtitle">
-              Sharpen blurry portraits, rescue compressed memories, and upscale 4× locally on your GPU — with natural skin texture and zero cloud uploads.
+              Sharpen blurry portraits, add DSLR background blur, and upscale 4× locally on your GPU — with natural skin texture and zero cloud uploads.
             </p>
 
             <div class="empty-actions">
@@ -199,7 +197,7 @@
           <div class="viewport-toolbar">
             <button class="tool-btn" id="btnHoldOriginal" title="Hold to view original">
               <i data-lucide="eye"></i>
-              <span>Hold Original</span>
+              <span>Hold</span>
             </button>
             <div class="toolbar-divider"></div>
             <button class="tool-icon-btn" id="btnZoomOut" title="Zoom out" aria-label="Zoom out">
@@ -224,7 +222,7 @@
               <i data-lucide="sparkles"></i>
             </div>
             <h3 id="processTitle">Preparing AI Engine…</h3>
-            <p class="process-detail" id="processDetail">Initializing WebGPU shaders</p>
+            <p class="process-detail" id="processDetail">Initializing local compute</p>
             <div class="progress-track">
               <div class="progress-fill" id="processBar"></div>
             </div>
@@ -252,8 +250,8 @@
                 <span class="preset-desc">Face AI + 4× + Natural Skin</span>
               </button>
               <button class="preset-card" data-preset="portrait">
-                <span class="preset-name">Natural Portrait</span>
-                <span class="preset-desc">Max identity & pores</span>
+                <span class="preset-name">Portrait Mode</span>
+                <span class="preset-desc">DSLR Bokeh + Warm Skin</span>
               </button>
               <button class="preset-card" data-preset="rescue">
                 <span class="preset-name">Old Photo Rescue</span>
@@ -265,13 +263,11 @@
               </button>
             </div>
 
-            <!-- Scale Toggle -->
             <div class="segmented-control" id="scaleGroup" role="group" aria-label="Output resolution scale">
               <button class="seg-btn" data-scale="2">2× Fast HD</button>
               <button class="seg-btn active" data-scale="4">4× Ultra Detail</button>
             </div>
 
-            <!-- Main Enhance CTA -->
             <button class="btn-enhance" id="btnEnhance" disabled>
               <i data-lucide="sparkles"></i>
               <span id="btnEnhanceText">Enhance Photo</span>
@@ -292,6 +288,22 @@
                   <span class="slider-val" id="valFaceBlend">78%</span>
                 </div>
                 <input type="range" id="sliderFaceBlend" min="0" max="100" value="78" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="sliderPortraitBlur">Portrait Depth Blur</label>
+                  <span class="slider-val" id="valPortraitBlur">0%</span>
+                </div>
+                <input type="range" id="sliderPortraitBlur" min="0" max="100" value="0" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="sliderSkinTone">Skin Tone Balance</label>
+                  <span class="slider-val" id="valSkinTone">0</span>
+                </div>
+                <input type="range" id="sliderSkinTone" min="-50" max="50" value="0" />
               </div>
 
               <div class="slider-row">
@@ -342,6 +354,57 @@
                 <input type="range" id="sliderWarmth" min="-50" max="50" value="4" />
               </div>
             </div>
+
+            <!-- Collapsible Selective Color Pop Drawer -->
+            <button class="btn-more-colors" id="btnMoreColors" type="button" aria-expanded="false">
+              <span class="more-colors-label">
+                <i data-lucide="palette"></i>
+                <span>More • Color Pop Mixer</span>
+              </span>
+              <i data-lucide="chevron-down" class="chevron-icon"></i>
+            </button>
+
+            <div class="more-colors-drawer hidden" id="moreColorsDrawer">
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="sliderPopReds"><span class="color-dot dot-red"></span>Reds & Sunset</label>
+                  <span class="slider-val" id="valPopReds">0</span>
+                </div>
+                <input type="range" id="sliderPopReds" min="-50" max="100" value="0" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="sliderPopOranges"><span class="color-dot dot-orange"></span>Oranges & Gold</label>
+                  <span class="slider-val" id="valPopOranges">0</span>
+                </div>
+                <input type="range" id="sliderPopOranges" min="-50" max="100" value="0" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="sliderPopYellows"><span class="color-dot dot-yellow"></span>Yellows & Sun</label>
+                  <span class="slider-val" id="valPopYellows">0</span>
+                </div>
+                <input type="range" id="sliderPopYellows" min="-50" max="100" value="0" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="sliderPopGreens"><span class="color-dot dot-green"></span>Greens & Foliage</label>
+                  <span class="slider-val" id="valPopGreens">0</span>
+                </div>
+                <input type="range" id="sliderPopGreens" min="-50" max="100" value="0" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="sliderPopBlues"><span class="color-dot dot-blue"></span>Blues & Sky</label>
+                  <span class="slider-val" id="valPopBlues">0</span>
+                </div>
+                <input type="range" id="sliderPopBlues" min="-50" max="100" value="0" />
+              </div>
+            </div>
           </div>
 
           <!-- Export Bar -->
@@ -372,16 +435,14 @@
       <div class="modal-header">
         <div>
           <h2 id="modelsModalTitle">On-Device AI Models</h2>
-          <p class="modal-sub">Downloaded once from Hugging Face and stored permanently in your browser's IndexedDB.</p>
+          <p class="modal-sub">Downloaded once from Hugging Face and stored in chunks in your browser's IndexedDB.</p>
         </div>
         <button class="icon-btn" id="btnCloseModels" aria-label="Close modal">
           <i data-lucide="x"></i>
         </button>
       </div>
 
-      <div class="model-list" id="modelList">
-        <!-- Populated dynamically by main.js -->
-      </div>
+      <div class="model-list" id="modelList"></div>
 
       <div class="modal-actions">
         <button class="btn-glass-md" id="btnClearModels">

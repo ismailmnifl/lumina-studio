@@ -17,8 +17,8 @@
   --radius-lg: 20px;
   --radius-xl: 26px;
 
-  --header-h: 60px;
-  --inspector-w: 356px;
+  --header-h: 58px;
+  --inspector-w: 364px;
   --transition: 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -26,8 +26,8 @@
 [data-theme="dark"] {
   --bg-app: #07070a;
   --bg-stage: #0b0c10;
-  --bg-glass: rgba(18, 19, 25, 0.78);
-  --bg-glass-strong: rgba(22, 24, 32, 0.92);
+  --bg-glass: rgba(18, 19, 25, 0.8);
+  --bg-glass-strong: rgba(22, 24, 32, 0.94);
   --bg-card: rgba(255, 255, 255, 0.04);
   --bg-card-hover: rgba(255, 255, 255, 0.08);
   --bg-input: rgba(255, 255, 255, 0.06);
@@ -54,8 +54,8 @@
 [data-theme="light"] {
   --bg-app: #f3f5f9;
   --bg-stage: #e8ecf3;
-  --bg-glass: rgba(255, 255, 255, 0.82);
-  --bg-glass-strong: rgba(255, 255, 255, 0.95);
+  --bg-glass: rgba(255, 255, 255, 0.84);
+  --bg-glass-strong: rgba(255, 255, 255, 0.96);
   --bg-card: rgba(15, 23, 42, 0.035);
   --bg-card-hover: rgba(15, 23, 42, 0.07);
   --bg-input: rgba(15, 23, 42, 0.055);
@@ -164,8 +164,8 @@ input {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 0 16px;
+  gap: 8px;
+  padding: 0 14px;
   background: var(--bg-glass);
   backdrop-filter: blur(24px) saturate(180%);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
@@ -177,29 +177,31 @@ input {
 .header-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
 }
 
 .brand-mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 9px;
   background: var(--accent-gradient);
   display: grid;
   place-items: center;
   color: #fff;
-  box-shadow: 0 4px 16px rgba(99, 102, 241, 0.35);
+  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.35);
 }
 
 .brand-mark svg {
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
 }
 
 .brand-text {
@@ -210,13 +212,13 @@ input {
 
 .brand-name {
   font-weight: 700;
-  font-size: 1.05rem;
+  font-size: 1.02rem;
   letter-spacing: -0.02em;
 }
 
 .brand-tag {
   font-family: var(--font-mono);
-  font-size: 0.62rem;
+  font-size: 0.6rem;
   font-weight: 600;
   letter-spacing: 0.08em;
   padding: 2px 6px;
@@ -229,21 +231,23 @@ input {
 .hw-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
+  gap: 5px;
+  padding: 4px 9px;
   border-radius: 999px;
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
-  font-size: 0.72rem;
-  font-weight: 500;
+  font-size: 0.7rem;
+  font-weight: 600;
   color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .hw-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--status-warn);
+  flex-shrink: 0;
 }
 
 .hw-pill.ready .hw-dot {
@@ -277,13 +281,14 @@ input {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 36px;
-  padding: 0 11px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0 10px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-card);
   color: var(--text-primary);
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 500;
   cursor: pointer;
   transition: all var(--transition);
@@ -301,10 +306,10 @@ input {
 
 .cache-dot {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 7px;
-  height: 7px;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--status-warn);
   display: none;
@@ -326,17 +331,17 @@ input {
 .btn-primary-sm {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 14px;
+  gap: 5px;
+  height: 34px;
+  padding: 0 11px;
   border: none;
   border-radius: var(--radius-sm);
   background: var(--accent-gradient);
   color: #fff;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 4px 16px rgba(99, 102, 241, 0.3);
+  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.3);
   transition: transform var(--transition), opacity var(--transition);
 }
 
@@ -345,8 +350,8 @@ input {
 }
 
 .btn-primary-sm svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 
 /* Workspace Layout */
@@ -376,7 +381,7 @@ input {
   background-size: 24px 24px;
   background-position: 0 0, 0 12px, 12px -12px, -12px 0;
   overflow: hidden;
-  padding: 20px;
+  padding: 18px;
 }
 
 .viewport-stage.drag-over::after {
@@ -648,7 +653,7 @@ input {
 /* Floating Viewport Toolbar */
 .viewport-toolbar {
   position: absolute;
-  bottom: 14px;
+  bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
   display: inline-flex;
@@ -675,7 +680,7 @@ input {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   cursor: pointer;
   font-size: 0.76rem;
   font-weight: 500;
@@ -1017,6 +1022,9 @@ input {
 }
 
 .slider-meta label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   color: var(--text-primary);
   font-weight: 500;
 }
@@ -1062,6 +1070,76 @@ input[type="range"]::-moz-range-thumb {
   border: 2px solid var(--accent-1);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
+
+/* Collapsible More Color Pop Mixer */
+.btn-more-colors {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.btn-more-colors:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-strong);
+}
+
+.more-colors-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.more-colors-label svg {
+  width: 15px;
+  height: 15px;
+  color: var(--accent-3);
+}
+
+.chevron-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--text-secondary);
+  transition: transform var(--transition);
+}
+
+.btn-more-colors[aria-expanded="true"] .chevron-icon {
+  transform: rotate(180deg);
+}
+
+.more-colors-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+}
+
+.color-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.dot-red { background: #ef4444; box-shadow: 0 0 6px rgba(239, 68, 68, 0.5); }
+.dot-orange { background: #f97316; box-shadow: 0 0 6px rgba(249, 115, 22, 0.5); }
+.dot-yellow { background: #eab308; box-shadow: 0 0 6px rgba(234, 179, 8, 0.5); }
+.dot-green { background: #22c55e; box-shadow: 0 0 6px rgba(34, 197, 94, 0.5); }
+.dot-blue { background: #3b82f6; box-shadow: 0 0 6px rgba(59, 130, 246, 0.5); }
 
 /* Export Controls */
 .export-section {
@@ -1215,8 +1293,11 @@ input[type="range"]::-moz-range-thumb {
   bottom: calc(20px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 32px);
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 8px;
   z-index: 60;
   pointer-events: none;
@@ -1224,13 +1305,14 @@ input[type="range"]::-moz-range-thumb {
 
 .toast {
   padding: 10px 16px;
-  border-radius: 999px;
+  border-radius: 18px;
   background: var(--bg-glass-strong);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-lg);
   color: var(--text-primary);
-  font-size: 0.83rem;
+  font-size: 0.82rem;
   font-weight: 500;
+  text-align: center;
   backdrop-filter: blur(18px);
   animation: toastIn 220ms ease;
 }
@@ -1245,12 +1327,34 @@ input[type="range"]::-moz-range-thumb {
    ========================================================================== */
 @media (max-width: 959px) {
   .btn-label-desktop,
-  .header-center {
+  .header-center,
+  .brand-tag {
     display: none;
   }
 
   .studio-header {
+    height: 52px;
     padding: 0 12px;
+  }
+
+  .header-left,
+  .header-right {
+    gap: 6px;
+  }
+
+  .brand-name {
+    font-size: 0.98rem;
+  }
+
+  .hw-pill {
+    padding: 3px 8px;
+    font-size: 0.68rem;
+  }
+
+  .icon-btn {
+    padding: 0;
+    width: 34px;
+    height: 34px;
   }
 
   .studio-workspace {
@@ -1259,7 +1363,7 @@ input[type="range"]::-moz-range-thumb {
 
   .viewport-stage {
     flex: none;
-    height: 48dvh;
+    height: 46dvh;
     padding: 10px;
   }
 
@@ -1285,7 +1389,7 @@ input[type="range"]::-moz-range-thumb {
   }
 
   .inspector-scroll {
-    padding: 14px 16px 24px;
+    padding: 14px 16px 26px;
     gap: 16px;
   }
 }
