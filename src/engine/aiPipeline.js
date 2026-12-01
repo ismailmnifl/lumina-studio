@@ -3,14 +3,17 @@
  * Orchestrates WebGPU / WASM inference for:
  *  1. Memory-safe overlapping tiled Real-ESRGAN x4v3 super-resolution
  *  2. MediaPipe affine-aligned GFPGAN v1.4 facial restoration
+ *  3. MediaPipe Selfie Segmenter foreground mask for Portrait Mode bokeh
  */
 
 import * as ort from 'onnxruntime-web';
 import { getModelBuffer } from './modelStore.js';
-import { detectFaces, extractAlignedFace512 } from './faceAlign.js';
+import {
+  detectFaces,
+  extractAlignedFace512,
+  segmentPortraitForeground
+} from './faceAlign.js';
 
-// Load exact matching ONNX Runtime WASM binaries from jsDelivr CDN
-// so Cloudflare Pages never hits the 25 MiB per-file limit
 const ortVersion = typeof __ORT_VERSION__ !== 'undefined' ? __ORT_VERSION__ : '1.31.1';
 ort.env.wasm.wasmPaths = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ortVersion}/dist/`;
 ort.env.wasm.simd = true;
@@ -19,7 +22,21 @@ if (!window.crossOriginIsolated) {
 }
 
 const sessionCache = new Map();
+let forceWasmFallback = false;
 let detectedBackend = null;
+
+export function formatPipelineError(err) {
+  if (!err) return 'Unknown AI runtime error';
+  if (typeof err === 'string') return err;
+  if (typeof err === 'number') return `WebGPU/WASM error code ${err}`;
+  if (err instanceof Event) return 'Failed to load AI runtime asset (network or WASM error)';
+  if (err.message) return err.message;
+  try {
+    return JSON.stringify(err);
+  } catch {
+    return String(err);
+  }
+}
 
 /**
  * Checks whether WebGPU is genuinely available with an active GPU adapter.
@@ -37,21 +54,48 @@ export async function detectComputeCapabilities() {
     }
   }
 
+  const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
   detectedBackend = {
     webgpu: hasWebGPU,
-    label: hasWebGPU ? 'WebGPU Ready' : 'WASM Engine'
+    label: hasWebGPU
+      ? (isMobile ? 'GPU' : 'WebGPU Ready')
+      : (isMobile ? 'WASM' : 'WASM Engine')
   };
   return detectedBackend;
 }
 
-async function getSession(modelId, onStatus, signal) {
-  if (sessionCache.has(modelId)) {
-    return sessionCache.get(modelId);
+async function createSessionForProvider(modelBytes, provider) {
+  return ort.InferenceSession.create(modelBytes, {
+    executionProviders: [provider],
+    graphOptimizationLevel: 'all'
+  });
+}
+
+async function releaseSession(modelId) {
+  const existing = sessionCache.get(modelId);
+  if (existing) {
+    try {
+      await existing.session.release?.();
+    } catch {}
+    sessionCache.delete(modelId);
+  }
+}
+
+async function getSessionEntry(modelId, onStatus, signal, forceWasm = false) {
+  const cached = sessionCache.get(modelId);
+  if (cached && (!forceWasm || cached.provider === 'wasm')) {
+    return cached;
   }
 
+  if (cached && forceWasm && cached.provider !== 'wasm') {
+    await releaseSession(modelId);
+  }
+
+  const modelLabel = modelId === 'esrgan' ? 'Real-ESRGAN 4×' : 'GFPGAN Face AI';
+
   onStatus?.({
-    title: `Loading ${modelId === 'esrgan' ? 'Real-ESRGAN 4×' : 'GFPGAN Face AI'}…`,
-    detail: 'Checking local IndexedDB model cache',
+    title: `Loading ${modelLabel}…`,
+    detail: 'Reading local IndexedDB model cache',
     pct: 4
   });
 
@@ -60,9 +104,9 @@ async function getSession(modelId, onStatus, signal) {
     ({ pct, fromCache }) => {
       if (!fromCache) {
         onStatus?.({
-          title: `Downloading ${modelId === 'esrgan' ? 'Real-ESRGAN 4×' : 'GFPGAN Face AI'}…`,
-          detail: 'One-time download — cached permanently for offline use',
-          pct: Math.max(5, Math.min(95, pct))
+          title: `Downloading ${modelLabel}…`,
+          detail: 'One-time download — cached in chunks for offline use',
+          pct: Math.max(5, Math.min(94, pct))
         });
       }
     },
@@ -72,39 +116,61 @@ async function getSession(modelId, onStatus, signal) {
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
   const caps = await detectComputeCapabilities();
-  const providers = caps.webgpu ? ['webgpu', 'wasm'] : ['wasm'];
+  const tryWebGPU = caps.webgpu && !forceWasm && !forceWasmFallback;
 
-  onStatus?.({
-    title: `Compiling ${modelId === 'esrgan' ? 'Real-ESRGAN' : 'GFPGAN'} shaders…`,
-    detail: `Initializing ${caps.webgpu ? 'WebGPU' : 'WASM'} execution graph`,
-    pct: 96
-  });
+  let session = null;
+  let activeProvider = 'wasm';
 
-  let session;
-  try {
-    session = await ort.InferenceSession.create(modelBytes, {
-      executionProviders: providers,
-      graphOptimizationLevel: 'all'
+  if (tryWebGPU) {
+    onStatus?.({
+      title: `Initializing ${modelLabel}…`,
+      detail: 'Compiling WebGPU compute shaders',
+      pct: 96
     });
-  } catch (err) {
-    if (caps.webgpu) {
-      console.warn(`[aiPipeline] WebGPU session failed for ${modelId}, falling back to WASM:`, err);
-      session = await ort.InferenceSession.create(modelBytes, {
-        executionProviders: ['wasm'],
-        graphOptimizationLevel: 'all'
-      });
-    } else {
-      throw err;
+    try {
+      session = await createSessionForProvider(modelBytes, 'webgpu');
+      activeProvider = 'webgpu';
+    } catch (err) {
+      console.warn(`[aiPipeline] WebGPU init failed for ${modelId}, switching to WASM:`, err);
+      forceWasmFallback = true;
     }
   }
 
-  sessionCache.set(modelId, session);
-  return session;
+  if (!session) {
+    onStatus?.({
+      title: `Initializing ${modelLabel}…`,
+      detail: 'Preparing WASM neural engine',
+      pct: 96
+    });
+    session = await createSessionForProvider(modelBytes, 'wasm');
+    activeProvider = 'wasm';
+  }
+
+  const entry = { session, provider: activeProvider };
+  sessionCache.set(modelId, entry);
+  return entry;
 }
 
 /**
- * Converts Canvas ImageData [RGBA 0..255] -> planar Float32 Tensor [1, 3, H, W]
+ * Runs a session safely: if WebGPU throws mid-inference (e.g. iOS WebKit shader/memory quirk),
+ * transparently rebuilds on WASM and retries once.
  */
+async function runInferenceSafe(modelId, feeds, onStatus, signal) {
+  let entry = await getSessionEntry(modelId, onStatus, signal, false);
+  try {
+    return await entry.session.run(feeds);
+  } catch (err) {
+    if (entry.provider === 'webgpu') {
+      console.warn(`[aiPipeline] WebGPU runtime error on ${modelId}, retrying on WASM:`, err);
+      forceWasmFallback = true;
+      await releaseSession(modelId);
+      entry = await getSessionEntry(modelId, onStatus, signal, true);
+      return await entry.session.run(feeds);
+    }
+    throw err;
+  }
+}
+
 function canvasToTensor(canvas, normalizeMode = '01') {
   const { width, height } = canvas;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -131,9 +197,6 @@ function canvasToTensor(canvas, normalizeMode = '01') {
   return new ort.Tensor('float32', floatData, [1, 3, height, width]);
 }
 
-/**
- * Converts planar Float32 Tensor [1, 3, H, W] -> HTMLCanvasElement
- */
 function tensorToCanvas(tensor, normalizeMode = '01') {
   const [, , height, width] = tensor.dims;
   const src = tensor.data;
@@ -175,13 +238,12 @@ function tensorToCanvas(tensor, normalizeMode = '01') {
 }
 
 /**
- * Computes Safari/WebGPU memory-safe working input dimensions so the 4x upscaled
- * output stays within browser canvas area limits (especially on iOS Safari).
+ * Computes Safari/WebGPU memory-safe working input dimensions.
  */
 function computeSafeInputCanvas(sourceImage, targetScale) {
   const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-  const maxOutputEdge = isMobile ? 3072 : 4096;
-  const maxOutputPixels = isMobile ? 9_500_000 : 16_000_000;
+  const maxOutputEdge = isMobile ? 2560 : 4096;
+  const maxOutputPixels = isMobile ? 6_500_000 : 16_000_000;
 
   const origW = sourceImage.naturalWidth || sourceImage.width;
   const origH = sourceImage.naturalHeight || sourceImage.height;
@@ -230,10 +292,9 @@ function computeSafeInputCanvas(sourceImage, targetScale) {
 }
 
 /**
- * Runs tiled Real-ESRGAN x4v3 with smooth linear overlap blending to avoid grid seams
- * and keep WebGPU memory flat on iOS Safari.
+ * Runs overlapping tiled Real-ESRGAN x4v3 with smooth linear seam blending.
  */
-async function runTiledEsrgan4x(session, inputCanvas, onTileProgress, signal) {
+async function runTiledEsrgan4x(inputCanvas, onTileProgress, onStatus, signal) {
   const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
   const tileSize = isMobile ? 192 : 256;
   const overlap = 16;
@@ -259,8 +320,9 @@ async function runTiledEsrgan4x(session, inputCanvas, onTileProgress, signal) {
   const accumRGB = new Float32Array(outW * outH * 3);
   const accumWeight = new Float32Array(outW * outH);
 
-  const inputName = session.inputNames[0];
-  const outputName = session.outputNames[0];
+  const initialEntry = await getSessionEntry('esrgan', onStatus, signal, false);
+  const inputName = initialEntry.session.inputNames[0];
+  const outputName = initialEntry.session.outputNames[0];
   const totalTiles = xs.length * ys.length;
   let doneTiles = 0;
 
@@ -282,7 +344,7 @@ async function runTiledEsrgan4x(session, inputCanvas, onTileProgress, signal) {
       const inputTensor = canvasToTensor(tileCanvas, '01');
       let results;
       try {
-        results = await session.run({ [inputName]: inputTensor });
+        results = await runInferenceSafe('esrgan', { [inputName]: inputTensor }, onStatus, signal);
       } finally {
         inputTensor.dispose?.();
       }
@@ -359,17 +421,15 @@ async function runTiledEsrgan4x(session, inputCanvas, onTileProgress, signal) {
   return outCanvas;
 }
 
-/**
- * Runs GFPGAN v1.4 on a 512x512 aligned face canvas.
- */
-async function runGfpganFace(session, faceCanvas512) {
-  const inputName = session.inputNames[0];
-  const outputName = session.outputNames[0];
+async function runGfpganFace(faceCanvas512, onStatus, signal) {
+  const entry = await getSessionEntry('gfpgan', onStatus, signal, false);
+  const inputName = entry.session.inputNames[0];
+  const outputName = entry.session.outputNames[0];
 
   const inputTensor = canvasToTensor(faceCanvas512, '-11');
   let results;
   try {
-    results = await session.run({ [inputName]: inputTensor });
+    results = await runInferenceSafe('gfpgan', { [inputName]: inputTensor }, onStatus, signal);
   } finally {
     inputTensor.dispose?.();
   }
@@ -390,29 +450,30 @@ export async function runAiRestoration({
   onProgress,
   signal
 }) {
+  const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
   const { workCanvas, outW, outH } = computeSafeInputCanvas(sourceImage, scale);
 
-  let detections = [];
-  if (enableFaceAI) {
-    onProgress?.({
-      title: 'Analyzing photo…',
-      detail: 'Detecting facial landmarks for precision alignment',
-      pct: 6
-    });
-    detections = await detectFaces(workCanvas);
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  }
+  onProgress?.({
+    title: 'Analyzing photo…',
+    detail: 'Detecting faces and portrait subject depth',
+    pct: 6
+  });
 
-  const esrganSession = await getSession('esrgan', onProgress, signal);
+  // Run portrait segmentation (for Portrait Bokeh) + face landmark detection
+  const [portraitMaskCanvas, detections] = await Promise.all([
+    segmentPortraitForeground(workCanvas),
+    enableFaceAI ? detectFaces(workCanvas) : Promise.resolve([])
+  ]);
+
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
   onProgress?.({
     title: 'Upscaling & Denoising…',
-    detail: 'Running Real-ESRGAN 4× neural tiles on GPU',
+    detail: 'Running Real-ESRGAN 4× neural tiles',
     pct: 15
   });
 
   const raw4xCanvas = await runTiledEsrgan4x(
-    esrganSession,
     workCanvas,
     (done, total) => {
       const span = enableFaceAI && detections.length > 0 ? 45 : 80;
@@ -423,6 +484,7 @@ export async function runAiRestoration({
         pct
       });
     },
+    onProgress,
     signal
   );
 
@@ -434,20 +496,30 @@ export async function runAiRestoration({
   baseCtx.imageSmoothingQuality = 'high';
   baseCtx.drawImage(raw4xCanvas, 0, 0, outW, outH);
 
+  // Free ESRGAN session on mobile before loading GFPGAN to stay comfortably inside iOS tab RAM
+  if (isMobile && enableFaceAI && detections.length > 0) {
+    await releaseSession('esrgan');
+  }
+
   const restoredFaces = [];
   if (enableFaceAI && detections.length > 0) {
-    const gfpganSession = await getSession('gfpgan', (prog) => {
-      onProgress?.({
-        ...prog,
-        pct: 60 + Math.round((prog.pct / 100) * 18)
-      });
-    }, signal);
-
     const scaleX = outW / workCanvas.width;
     const scaleY = outH / workCanvas.height;
     const avgScale = (scaleX + scaleY) * 0.5;
-
     const targetFaces = detections.slice(0, 8);
+
+    // Pre-initialize GFPGAN once with clear progress
+    await getSessionEntry(
+      'gfpgan',
+      (prog) => {
+        onProgress?.({
+          ...prog,
+          pct: 60 + Math.round((prog.pct / 100) * 18)
+        });
+      },
+      signal,
+      false
+    );
 
     for (let i = 0; i < targetFaces.length; i++) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -460,7 +532,7 @@ export async function runAiRestoration({
 
       const det = targetFaces[i];
       const { faceCanvas, transform } = extractAlignedFace512(workCanvas, det);
-      const restored512Canvas = await runGfpganFace(gfpganSession, faceCanvas);
+      const restored512Canvas = await runGfpganFace(faceCanvas, onProgress, signal);
 
       const scaledTransform = {
         a: transform.a / avgScale,
@@ -474,17 +546,22 @@ export async function runAiRestoration({
         transform: scaledTransform
       });
     }
+
+    if (isMobile) {
+      await releaseSession('gfpgan');
+    }
   }
 
   onProgress?.({
     title: 'Finishing Studio Grade…',
-    detail: 'Applying micro-contrast and natural skin texture',
+    detail: 'Applying depth bokeh, skin balance, and micro-contrast',
     pct: 98
   });
 
   return {
     upscaledBaseCanvas,
     restoredFaces,
+    portraitMaskCanvas,
     faceCount: restoredFaces.length,
     width: outW,
     height: outH
