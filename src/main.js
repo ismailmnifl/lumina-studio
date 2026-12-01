@@ -24,6 +24,8 @@ import {
   Columns2,
   SlidersHorizontal,
   SunMedium,
+  Palette,
+  ChevronDown,
   Share,
   X,
   Trash2,
@@ -38,6 +40,7 @@ import {
 } from './engine/modelStore.js';
 import {
   detectComputeCapabilities,
+  formatPipelineError,
   runAiRestoration
 } from './engine/aiPipeline.js';
 import {
@@ -48,7 +51,6 @@ import {
 } from './engine/postProcess.js';
 import { createComparator } from './ui/comparator.js';
 
-// Render Lucide vector icons across the DOM
 createIcons({
   icons: {
     Sparkles,
@@ -71,6 +73,8 @@ createIcons({
     Columns2,
     SlidersHorizontal,
     SunMedium,
+    Palette,
+    ChevronDown,
     Share,
     X,
     Trash2,
@@ -78,7 +82,6 @@ createIcons({
   }
 });
 
-// Register PWA Service Worker
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch((err) => {
@@ -136,6 +139,9 @@ const els = {
   btnEnhanceText: $('btnEnhanceText'),
   btnResetAdjustments: $('btnResetAdjustments'),
 
+  btnMoreColors: $('btnMoreColors'),
+  moreColorsDrawer: $('moreColorsDrawer'),
+
   exportFormat: $('exportFormat'),
   btnExportInspector: $('btnExportInspector'),
 
@@ -147,14 +153,24 @@ const els = {
   toastContainer: $('toastContainer')
 };
 
+const fmtSigned = (v) => (v > 0 ? `+${v}` : `${v}`);
+const fmtPct = (v) => `${v}%`;
+
 const sliderMap = {
-  faceBlend: { input: $('sliderFaceBlend'), label: $('valFaceBlend'), fmt: (v) => `${v}%` },
-  clarity: { input: $('sliderClarity'), label: $('valClarity'), fmt: (v) => `${v}%` },
-  grain: { input: $('sliderGrain'), label: $('valGrain'), fmt: (v) => `${v}%` },
-  exposure: { input: $('sliderExposure'), label: $('valExposure'), fmt: (v) => (v > 0 ? `+${v}` : `${v}`) },
-  contrast: { input: $('sliderContrast'), label: $('valContrast'), fmt: (v) => (v > 0 ? `+${v}` : `${v}`) },
-  vibrance: { input: $('sliderVibrance'), label: $('valVibrance'), fmt: (v) => (v > 0 ? `+${v}` : `${v}`) },
-  warmth: { input: $('sliderWarmth'), label: $('valWarmth'), fmt: (v) => (v > 0 ? `+${v}` : `${v}`) }
+  faceBlend: { input: $('sliderFaceBlend'), label: $('valFaceBlend'), fmt: fmtPct },
+  portraitBlur: { input: $('sliderPortraitBlur'), label: $('valPortraitBlur'), fmt: fmtPct },
+  skinTone: { input: $('sliderSkinTone'), label: $('valSkinTone'), fmt: fmtSigned },
+  clarity: { input: $('sliderClarity'), label: $('valClarity'), fmt: fmtPct },
+  grain: { input: $('sliderGrain'), label: $('valGrain'), fmt: fmtPct },
+  exposure: { input: $('sliderExposure'), label: $('valExposure'), fmt: fmtSigned },
+  contrast: { input: $('sliderContrast'), label: $('valContrast'), fmt: fmtSigned },
+  vibrance: { input: $('sliderVibrance'), label: $('valVibrance'), fmt: fmtSigned },
+  warmth: { input: $('sliderWarmth'), label: $('valWarmth'), fmt: fmtSigned },
+  popReds: { input: $('sliderPopReds'), label: $('valPopReds'), fmt: fmtSigned },
+  popOranges: { input: $('sliderPopOranges'), label: $('valPopOranges'), fmt: fmtSigned },
+  popYellows: { input: $('sliderPopYellows'), label: $('valPopYellows'), fmt: fmtSigned },
+  popGreens: { input: $('sliderPopGreens'), label: $('valPopGreens'), fmt: fmtSigned },
+  popBlues: { input: $('sliderPopBlues'), label: $('valPopBlues'), fmt: fmtSigned }
 };
 
 // ==========================================================================
@@ -188,7 +204,7 @@ const comparator = createComparator({
 // ==========================================================================
 // Helpers & Toasts
 // ==========================================================================
-function showToast(message, durationMs = 2800) {
+function showToast(message, durationMs = 3000) {
   const toast = document.createElement('div');
   toast.className = 'toast';
   toast.textContent = message;
@@ -212,7 +228,7 @@ function updateProcessingUI({ title, detail, pct }) {
 
 function syncSlidersFromState() {
   for (const [key, cfg] of Object.entries(sliderMap)) {
-    const val = appState.adjustments[key];
+    const val = appState.adjustments[key] ?? 0;
     cfg.input.value = val;
     cfg.label.textContent = cfg.fmt(val);
   }
@@ -248,6 +264,15 @@ els.btnTheme.addEventListener('click', () => {
   localStorage.setItem('lumina-theme', next);
   const meta = document.getElementById('metaThemeColor');
   if (meta) meta.setAttribute('content', next === 'dark' ? '#09090b' : '#f4f6fa');
+});
+
+// ==========================================================================
+// Collapsible More Color Pop Mixer
+// ==========================================================================
+els.btnMoreColors.addEventListener('click', () => {
+  const isOpen = els.btnMoreColors.getAttribute('aria-expanded') === 'true';
+  els.btnMoreColors.setAttribute('aria-expanded', String(!isOpen));
+  els.moreColorsDrawer.classList.toggle('hidden', isOpen);
 });
 
 // ==========================================================================
@@ -315,7 +340,7 @@ els.btnDownloadModels.addEventListener('click', async () => {
         const name = modelId === 'esrgan' ? 'Real-ESRGAN 4×' : 'GFPGAN v1.4';
         updateProcessingUI({
           title: `Downloading ${name} (${index + 1}/${count})…`,
-          detail: 'Caching permanently in IndexedDB for offline use',
+          detail: 'Caching in 16 MB chunks for iPhone offline use',
           pct
         });
       },
@@ -324,7 +349,7 @@ els.btnDownloadModels.addEventListener('click', async () => {
     showToast('All AI models cached for offline use!');
   } catch (err) {
     if (err?.name !== 'AbortError') {
-      showToast(`Download error: ${err.message}`);
+      showToast(`Download error: ${formatPipelineError(err)}`, 4200);
     }
   } finally {
     appState.abortController = null;
@@ -340,7 +365,7 @@ els.btnClearModels.addEventListener('click', async () => {
 });
 
 // ==========================================================================
-// Image Loading & Sample Portrait Generator
+// Image Loading & Sample Portrait
 // ==========================================================================
 function setLoadedImage(img) {
   appState.sourceImage = img;
@@ -385,7 +410,6 @@ els.fileInput.addEventListener('change', (e) => {
   }
 });
 
-// Drag & Drop
 ['dragenter', 'dragover'].forEach((evt) => {
   els.dropZone.addEventListener(evt, (e) => {
     e.preventDefault();
@@ -405,14 +429,12 @@ els.dropZone.addEventListener('drop', (e) => {
   if (file) loadFile(file);
 });
 
-// Sample Portrait Loader (loads classic GFPGAN test portrait over CORS, with offline fallback)
 els.btnDemoPhoto.addEventListener('click', () => {
   showToast('Loading sample portrait…', 1800);
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = () => setLoadedImage(img);
   img.onerror = () => {
-    // Offline fallback sample graphic
     const c = document.createElement('canvas');
     c.width = 480;
     c.height = 480;
@@ -449,7 +471,7 @@ function renderLivePreview(isDragging = false) {
 
   if (liveRenderRaf) cancelAnimationFrame(liveRenderRaf);
   liveRenderRaf = requestAnimationFrame(() => {
-    const maxEdge = isDragging ? 1280 : Infinity;
+    const maxEdge = isDragging ? 1100 : Infinity;
     renderStudioGrade(appState.aiResult, els.canvasEnhanced, appState.adjustments, { maxEdge });
   });
 
@@ -534,7 +556,6 @@ els.btnEnhance.addEventListener('click', async () => {
 
     appState.aiResult = result;
 
-    // Render full studio grade onto enhanced canvas
     renderStudioGrade(result, els.canvasEnhanced, appState.adjustments, { maxEdge: Infinity });
     comparator.setHasEnhanced(true, true);
 
@@ -554,7 +575,7 @@ els.btnEnhance.addEventListener('click', async () => {
       showToast('Enhancement cancelled.');
     } else {
       console.error('[Lumina AI Error]', err);
-      showToast(`AI error: ${err.message || 'Please try 2× scale or another photo.'}`, 4200);
+      showToast(`AI error: ${formatPipelineError(err)}`, 4800);
     }
   } finally {
     appState.isProcessing = false;
@@ -582,7 +603,7 @@ async function handleExport() {
     if (outcome === 'downloaded') showToast('Saved full-resolution photo!');
     if (outcome === 'shared') showToast('Photo shared / saved!');
   } catch (err) {
-    showToast(`Export failed: ${err.message}`);
+    showToast(`Export failed: ${formatPipelineError(err)}`);
   } finally {
     els.btnExportInspector.disabled = false;
     els.btnExportHeader.disabled = false;
