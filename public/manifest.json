@@ -1,0 +1,20 @@
+{
+  "name": "Lumina Studio — AI Photo Restoration",
+  "short_name": "Lumina AI",
+  "description": "Privacy-first, on-device AI photo restoration, face enhancement, and 4x super-resolution powered by WebGPU.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#09090b",
+  "background_color": "#09090b",
+  "categories": ["photo", "photography", "utilities"],
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%236366f1'/%3E%3Cstop offset='50%25' stop-color='%238b5cf6'/%3E%3Cstop offset='100%25' stop-color='%2306b6d4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='512' height='512' rx='116' fill='%2309090b'/%3E%3Crect x='24' y='24' width='464' height='464' rx='96' fill='url(%23g)' fill-opacity='0.14' stroke='url(%23g)' stroke-width='8'/%3E%3Cpath d='M256 108l30 94 94 30-94 30-30 94-30-94-94-30 94-30z' fill='url(%23g)'/%3E%3Ccircle cx='364' cy='148' r='16' fill='%2306b6d4'/%3E%3Ccircle cx='148' cy='364' r='12' fill='%238b5cf6'/%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <meta name="theme-color" content="#09090b" id="metaThemeColor" />
+  <meta name="description" content="Lumina Studio — Privacy-first on-device AI photo restoration, face enhancement, and 4x super-resolution powered by WebGPU." />
+
+  <!-- iOS Safari Standalone PWA Support -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Lumina AI" />
+  <link id="appleTouchIcon" rel="apple-touch-icon" sizes="180x180" href="" />
+
+  <link rel="manifest" href="/manifest.json" />
+  <title>Lumina Studio — AI Photo Restoration</title>
+
+  <!-- Modern Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Prevent theme flash before CSS loads & synthesize crisp 180x180 iOS Home Screen PNG icon -->
+  <script>
+    (function () {
+      const saved = localStorage.getItem('lumina-theme');
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const theme = saved || (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+      const meta = document.getElementById('metaThemeColor');
+      if (meta) meta.setAttribute('content', theme === 'dark' ? '#09090b' : '#f4f6fa');
+
+      try {
+        const c = document.createElement('canvas');
+        c.width = 180;
+        c.height = 180;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(0, 0, 180, 180);
+
+        const bg = ctx.createLinearGradient(0, 0, 180, 180);
+        bg.addColorStop(0, 'rgba(99, 102, 241, 0.25)');
+        bg.addColorStop(0.5, 'rgba(139, 92, 246, 0.2)');
+        bg.addColorStop(1, 'rgba(6, 182, 212, 0.25)');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, 180, 180);
+
+        const grad = ctx.createLinearGradient(35, 35, 145, 145);
+        grad.addColorStop(0, '#6366f1');
+        grad.addColorStop(0.5, '#8b5cf6');
+        grad.addColorStop(1, '#06b6d4');
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(90, 32);
+        ctx.lineTo(103, 77);
+        ctx.lineTo(148, 90);
+        ctx.lineTo(103, 103);
+        ctx.lineTo(90, 148);
+        ctx.lineTo(77, 103);
+        ctx.lineTo(32, 90);
+        ctx.lineTo(77, 77);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#06b6d4';
+        ctx.beginPath();
+        ctx.arc(134, 48, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        const link = document.getElementById('appleTouchIcon');
+        if (link) link.href = c.toDataURL('image/png');
+      } catch (_) {}
+    })();
+  </script>
+
+  <link rel="stylesheet" href="/src/styles/studio.css" />
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Top Glass Studio Header -->
+    <header class="studio-header">
+      <div class="header-left">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <i data-lucide="sparkles"></i>
+          </div>
+          <div class="brand-text">
+            <span class="brand-name">Lumina</span>
+            <span class="brand-tag">STUDIO</span>
+          </div>
+        </div>
+
+        <div class="hw-pill" id="hwBadge" title="Local AI compute backend">
+          <span class="hw-dot"></span>
+          <span id="hwBadgeText">Checking GPU…</span>
+        </div>
+      </div>
+
+      <div class="header-center">
+        <div class="image-info-pill hidden" id="imageInfoPill">
+          <i data-lucide="image"></i>
+          <span id="imageInfoText">—</span>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <button class="icon-btn" id="btnNewPhoto" title="Open another photo" aria-label="Open another photo" hidden>
+          <i data-lucide="image-plus"></i>
+          <span class="btn-label-desktop">New Photo</span>
+        </button>
+
+        <button class="icon-btn" id="btnModelCache" title="Offline AI Models & Storage" aria-label="Offline AI Models">
+          <i data-lucide="cpu"></i>
+          <span class="cache-dot" id="cacheStatusDot"></span>
+          <span class="btn-label-desktop">Models</span>
+        </button>
+
+        <button class="icon-btn" id="btnTheme" title="Toggle Dark / Light Mode" aria-label="Toggle Dark or Light Mode">
+          <i data-lucide="sun" class="icon-sun"></i>
+          <i data-lucide="moon" class="icon-moon"></i>
+        </button>
+
+        <button class="btn-primary-sm hidden" id="btnExportHeader">
+          <i data-lucide="download"></i>
+          <span>Save</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="studio-workspace">
+      <!-- Viewport Stage -->
+      <section class="viewport-stage" id="dropZone">
+        <input type="file" id="fileInput" accept="image/*" hidden />
+
+        <!-- Empty Dropzone Hero -->
+        <div class="empty-state" id="emptyState">
+          <div class="empty-card">
+            <div class="empty-icon-ring">
+              <i data-lucide="wand-sparkles"></i>
+            </div>
+            <h1>Studio-Grade AI Photo Restoration</h1>
+            <p class="empty-subtitle">
+              Sharpen blurry portraits, rescue compressed memories, and upscale 4× locally on your GPU — with natural skin texture and zero cloud uploads.
+            </p>
+
+            <div class="empty-actions">
+              <button class="btn-gradient-lg" id="btnUploadPrimary">
+                <i data-lucide="upload"></i>
+                <span>Select Photo</span>
+              </button>
+              <button class="btn-glass-lg" id="btnDemoPhoto">
+                <i data-lucide="flask-conical"></i>
+                <span>Try Sample Portrait</span>
+              </button>
+            </div>
+
+            <div class="feature-pills">
+              <span class="feature-pill"><i data-lucide="shield-check"></i> 100% On-Device</span>
+              <span class="feature-pill"><i data-lucide="scan-face"></i> GFPGAN Face AI</span>
+              <span class="feature-pill"><i data-lucide="maximize-2"></i> Real-ESRGAN 4×</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Before / After Interactive Comparator -->
+        <div class="comparator-container hidden" id="comparatorContainer">
+          <div class="compare-badges" id="compareBadges">
+            <span class="compare-badge badge-before">BEFORE</span>
+            <span class="compare-badge badge-after" id="badgeAfterText">ENHANCED</span>
+          </div>
+
+          <div class="compare-stage" id="compareStage">
+            <div class="canvas-transform-layer" id="canvasTransformLayer">
+              <canvas id="canvasOriginal"></canvas>
+              <canvas id="canvasEnhanced"></canvas>
+            </div>
+
+            <div class="split-line" id="splitLine" role="slider" aria-label="Before and after comparison slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0">
+              <div class="split-knob">
+                <i data-lucide="chevrons-left-right"></i>
+              </div>
+            </div>
+          </div>
+
+          <!-- Floating Viewport Controls -->
+          <div class="viewport-toolbar">
+            <button class="tool-btn" id="btnHoldOriginal" title="Hold to view original">
+              <i data-lucide="eye"></i>
+              <span>Hold Original</span>
+            </button>
+            <div class="toolbar-divider"></div>
+            <button class="tool-icon-btn" id="btnZoomOut" title="Zoom out" aria-label="Zoom out">
+              <i data-lucide="zoom-out"></i>
+            </button>
+            <button class="zoom-readout" id="btnZoomReset" title="Reset zoom & pan">100%</button>
+            <button class="tool-icon-btn" id="btnZoomIn" title="Zoom in" aria-label="Zoom in">
+              <i data-lucide="zoom-in"></i>
+            </button>
+            <div class="toolbar-divider"></div>
+            <button class="tool-icon-btn" id="btnToggleSplit" title="Toggle split view" aria-label="Toggle split view">
+              <i data-lucide="columns-2"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- AI Processing Glass Overlay -->
+        <div class="processing-overlay hidden" id="processingOverlay" aria-live="polite">
+          <div class="processing-card">
+            <div class="ai-spinner">
+              <div class="ai-spinner-ring"></div>
+              <i data-lucide="sparkles"></i>
+            </div>
+            <h3 id="processTitle">Preparing AI Engine…</h3>
+            <p class="process-detail" id="processDetail">Initializing WebGPU shaders</p>
+            <div class="progress-track">
+              <div class="progress-fill" id="processBar"></div>
+            </div>
+            <div class="process-footer">
+              <span id="processPct">0%</span>
+              <button class="btn-text-danger" id="btnCancelProcess">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Studio Inspector Sidebar / Mobile Sheet -->
+      <aside class="studio-inspector" id="studioInspector">
+        <div class="inspector-scroll">
+          <!-- Restoration Preset Section -->
+          <div class="inspector-section">
+            <div class="section-header">
+              <span class="section-title"><i data-lucide="sliders-horizontal"></i> AI Restoration Mode</span>
+              <span class="section-badge" id="activeScaleBadge">4× Ultra</span>
+            </div>
+
+            <div class="preset-grid" id="presetGroup">
+              <button class="preset-card active" data-preset="auto">
+                <span class="preset-name">Auto Studio</span>
+                <span class="preset-desc">Face AI + 4× + Natural Skin</span>
+              </button>
+              <button class="preset-card" data-preset="portrait">
+                <span class="preset-name">Natural Portrait</span>
+                <span class="preset-desc">Max identity & pores</span>
+              </button>
+              <button class="preset-card" data-preset="rescue">
+                <span class="preset-name">Old Photo Rescue</span>
+                <span class="preset-desc">Heavy blur & grain fix</span>
+              </button>
+              <button class="preset-card" data-preset="upscale">
+                <span class="preset-name">Crisp 4× Only</span>
+                <span class="preset-desc">No face model • Fast</span>
+              </button>
+            </div>
+
+            <!-- Scale Toggle -->
+            <div class="segmented-control" id="scaleGroup" role="group" aria-label="Output resolution scale">
+              <button class="seg-btn" data-scale="2">2× Fast HD</button>
+              <button class="seg-btn active" data-scale="4">4× Ultra Detail</button>
+            </div>
+
+            <!-- Main Enhance CTA -->
+            <button class="btn-enhance" id="btnEnhance" disabled>
+              <i data-lucide="sparkles"></i>
+              <span id="btnEnhanceText">Enhance Photo</span>
+            </button>
+          </div>
+
+          <!-- Real-Time Non-Destructive Finishing -->
+          <div class="inspector-section" id="adjustmentsPanel">
+            <div class="section-header">
+              <span class="section-title"><i data-lucide="sun-medium"></i> Studio Finishing</span>
+              <button class="btn-reset-link" id="btnResetAdjustments">Reset</button>
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="sliderFaceBlend">Face Identity Blend</label>
+                  <span class="slider-val" id="valFaceBlend">78%</span>
+                </div>
+                <input type="range" id="sliderFaceBlend" min="0" max="100" value="78" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="sliderClarity">Clarity & Micro-Detail</label>
+                  <span class="slider-val" id="valClarity">35%</span>
+                </div>
+                <input type="range" id="sliderClarity" min="0" max="100" value="35" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="sliderGrain">Natural Skin Grain</label>
+                  <span class="slider-val" id="valGrain">18%</span>
+                </div>
+                <input type="range" id="sliderGrain" min="0" max="100" value="18" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="sliderExposure">Exposure</label>
+                  <span class="slider-val" id="valExposure">0</span>
+                </div>
+                <input type="range" id="sliderExposure" min="-50" max="50" value="0" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="sliderContrast">Contrast</label>
+                  <span class="slider-val" id="valContrast">+10</span>
+                </div>
+                <input type="range" id="sliderContrast" min="-50" max="50" value="10" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="sliderVibrance">Vibrance</label>
+                  <span class="slider-val" id="valVibrance">+12</span>
+                </div>
+                <input type="range" id="sliderVibrance" min="-50" max="50" value="12" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <label for="sliderWarmth">Warmth</label>
+                  <span class="slider-val" id="valWarmth">+4</span>
+                </div>
+                <input type="range" id="sliderWarmth" min="-50" max="50" value="4" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Export Bar -->
+          <div class="inspector-section export-section">
+            <div class="section-header">
+              <span class="section-title"><i data-lucide="share"></i> Export</span>
+            </div>
+            <div class="export-controls">
+              <select id="exportFormat" class="select-pill" aria-label="Export file format">
+                <option value="image/jpeg">JPEG • High Quality (95%)</option>
+                <option value="image/png">PNG • Lossless</option>
+                <option value="image/webp">WebP • Compact</option>
+              </select>
+              <button class="btn-export-full" id="btnExportInspector" disabled>
+                <i data-lucide="download"></i>
+                <span>Save / Share</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Offline AI Models & Cache Modal -->
+  <div class="modal-backdrop hidden" id="modelsModal" role="dialog" aria-modal="true" aria-labelledby="modelsModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="modelsModalTitle">On-Device AI Models</h2>
+          <p class="modal-sub">Downloaded once from Hugging Face and stored permanently in your browser's IndexedDB.</p>
+        </div>
+        <button class="icon-btn" id="btnCloseModels" aria-label="Close modal">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <div class="model-list" id="modelList">
+        <!-- Populated dynamically by main.js -->
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn-glass-md" id="btnClearModels">
+          <i data-lucide="trash-2"></i>
+          <span>Clear Cache</span>
+        </button>
+        <button class="btn-gradient-md" id="btnDownloadModels">
+          <i data-lucide="cloud-download"></i>
+          <span>Download All for Offline</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
