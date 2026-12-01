@@ -1,13 +1,15 @@
 /**
- * Face Detection & 512x512 FFHQ Affine Alignment
- * Uses MediaPipe BlazeFace keypoints to precisely align faces for GFPGAN v1.4,
- * then blends restored faces back seamlessly with a feathered elliptical mask.
+ * Face Detection, 512x512 FFHQ Affine Alignment & Portrait Subject Segmentation
+ * Uses MediaPipe BlazeFace + Selfie Segmenter (with safe CPU/fallback handling).
  */
 
-import { FaceDetector, FilesetResolver } from '@mediapipe/tasks-vision';
+import { FaceDetector, ImageSegmenter, FilesetResolver } from '@mediapipe/tasks-vision';
 
 const BLAZEFACE_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite';
+
+const SELFIE_SEGMENTER_URL =
+  'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite';
 
 // Standard 512x512 FFHQ facial landmark template used by GFPGAN v1.4
 const FFHQ_512_TEMPLATE = [
@@ -17,23 +19,32 @@ const FFHQ_512_TEMPLATE = [
   [256.20000, 371.28000]  // Mouth center
 ];
 
+let visionFilesetPromise = null;
 let detectorInstance = null;
 let detectorLoadingPromise = null;
+let segmenterInstance = null;
+let segmenterLoadingPromise = null;
+
+async function getVisionFileset() {
+  if (visionFilesetPromise) return visionFilesetPromise;
+  visionFilesetPromise = (async () => {
+    try {
+      return await FilesetResolver.forVisionTasks('/mediapipe-wasm');
+    } catch {
+      return await FilesetResolver.forVisionTasks(
+        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm'
+      );
+    }
+  })();
+  return visionFilesetPromise;
+}
 
 async function getFaceDetector() {
   if (detectorInstance) return detectorInstance;
   if (detectorLoadingPromise) return detectorLoadingPromise;
 
   detectorLoadingPromise = (async () => {
-    let vision;
-    try {
-      vision = await FilesetResolver.forVisionTasks('/mediapipe-wasm');
-    } catch {
-      vision = await FilesetResolver.forVisionTasks(
-        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm'
-      );
-    }
-
+    const vision = await getVisionFileset();
     try {
       detectorInstance = await FaceDetector.createFromOptions(vision, {
         baseOptions: {
@@ -55,75 +66,168 @@ async function getFaceDetector() {
         minSuppressionThreshold: 0.3
       });
     }
-
     return detectorInstance;
   })();
 
   return detectorLoadingPromise;
 }
 
+async function getImageSegmenter() {
+  if (segmenterInstance) return segmenterInstance;
+  if (segmenterLoadingPromise) return segmenterLoadingPromise;
+
+  segmenterLoadingPromise = (async () => {
+    const vision = await getVisionFileset();
+    try {
+      segmenterInstance = await ImageSegmenter.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: SELFIE_SEGMENTER_URL,
+          delegate: 'GPU'
+        },
+        runningMode: 'IMAGE',
+        outputCategoryMask: false,
+        outputConfidenceMasks: true
+      });
+    } catch {
+      segmenterInstance = await ImageSegmenter.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: SELFIE_SEGMENTER_URL,
+          delegate: 'CPU'
+        },
+        runningMode: 'IMAGE',
+        outputCategoryMask: false,
+        outputConfidenceMasks: true
+      });
+    }
+    return segmenterInstance;
+  })();
+
+  return segmenterLoadingPromise;
+}
+
 /**
  * Detects faces on an HTMLCanvasElement / HTMLImageElement.
- * Returns normalized + pixel coordinates with oriented eye landmarks.
+ * Safe against MediaPipe load failures so background 4x upscaling always continues.
  */
 export async function detectFaces(imageSource) {
-  const detector = await getFaceDetector();
-  const width = imageSource.width || imageSource.naturalWidth;
-  const height = imageSource.height || imageSource.naturalHeight;
+  try {
+    const detector = await getFaceDetector();
+    const width = imageSource.width || imageSource.naturalWidth;
+    const height = imageSource.height || imageSource.naturalHeight;
 
-  const result = detector.detect(imageSource);
-  const detections = result?.detections || [];
+    const result = detector.detect(imageSource);
+    const detections = result?.detections || [];
 
-  return detections
-    .map((det) => {
-      const box = det.boundingBox;
-      const kps = (det.keypoints || []).map((kp) => ({
-        x: kp.x * width,
-        y: kp.y * height
-      }));
+    return detections
+      .map((det) => {
+        const box = det.boundingBox;
+        const kps = (det.keypoints || []).map((kp) => ({
+          x: kp.x * width,
+          y: kp.y * height
+        }));
 
-      // Keypoints 0 & 1 are the two eyes; orient consistently relative to upright face vector
-      let eyeLeft = kps[0];
-      let eyeRight = kps[1];
-      const nose = kps[2];
-      const mouth = kps[3];
+        let eyeLeft = kps[0];
+        let eyeRight = kps[1];
+        const nose = kps[2];
+        const mouth = kps[3];
 
-      if (eyeLeft && eyeRight && mouth) {
-        // Cross product of (eyeRight - eyeLeft) x (mouth - eyeMid) should be > 0 in canvas coords
-        const midX = (eyeLeft.x + eyeRight.x) * 0.5;
-        const midY = (eyeLeft.y + eyeRight.y) * 0.5;
-        const dx = eyeRight.x - eyeLeft.x;
-        const dy = eyeRight.y - eyeLeft.y;
-        const mx = mouth.x - midX;
-        const my = mouth.y - midY;
-        const cross = dx * my - dy * mx;
-        if (cross < 0) {
+        if (eyeLeft && eyeRight && mouth) {
+          const midX = (eyeLeft.x + eyeRight.x) * 0.5;
+          const midY = (eyeLeft.y + eyeRight.y) * 0.5;
+          const dx = eyeRight.x - eyeLeft.x;
+          const dy = eyeRight.y - eyeLeft.y;
+          const mx = mouth.x - midX;
+          const my = mouth.y - midY;
+          const cross = dx * my - dy * mx;
+          if (cross < 0) {
+            [eyeLeft, eyeRight] = [eyeRight, eyeLeft];
+          }
+        } else if (eyeLeft && eyeRight && eyeLeft.x > eyeRight.x) {
           [eyeLeft, eyeRight] = [eyeRight, eyeLeft];
         }
-      } else if (eyeLeft && eyeRight && eyeLeft.x > eyeRight.x) {
-        [eyeLeft, eyeRight] = [eyeRight, eyeLeft];
-      }
 
-      return {
-        score: det.categories?.[0]?.score || 0.5,
-        box: {
-          x: box.originX,
-          y: box.originY,
-          width: box.width,
-          height: box.height
-        },
-        landmarks: eyeLeft && eyeRight && nose && mouth
-          ? [
-              [eyeLeft.x, eyeLeft.y],
-              [eyeRight.x, eyeRight.y],
-              [nose.x, nose.y],
-              [mouth.x, mouth.y]
-            ]
-          : null
-      };
-    })
-    .filter((d) => d.box.width >= 20 && d.box.height >= 20)
-    .sort((a, b) => b.box.width * b.box.height - a.box.width * a.box.height);
+        return {
+          score: det.categories?.[0]?.score || 0.5,
+          box: {
+            x: box.originX,
+            y: box.originY,
+            width: box.width,
+            height: box.height
+          },
+          landmarks: eyeLeft && eyeRight && nose && mouth
+            ? [
+                [eyeLeft.x, eyeLeft.y],
+                [eyeRight.x, eyeRight.y],
+                [nose.x, nose.y],
+                [mouth.x, mouth.y]
+              ]
+            : null
+        };
+      })
+      .filter((d) => d.box.width >= 20 && d.box.height >= 20)
+      .sort((a, b) => b.box.width * b.box.height - a.box.width * a.box.height);
+  } catch (err) {
+    console.warn('[faceAlign] Face detection failed, continuing without Face AI:', err);
+    return [];
+  }
+}
+
+/**
+ * Segments the foreground person for Portrait Mode background bokeh.
+ * Returns an alpha-mask HTMLCanvasElement (white foreground = opaque, background = transparent)
+ * or null if no person or segmentation unavailable.
+ */
+export async function segmentPortraitForeground(imageSource) {
+  try {
+    const segmenter = await getImageSegmenter();
+    const segResult = segmenter.segment(imageSource);
+    const masks = segResult?.confidenceMasks;
+    if (!masks || masks.length === 0) {
+      segResult?.close?.();
+      return null;
+    }
+
+    // Class 1 is person if 2 masks are returned; otherwise single mask is person confidence
+    const personMask = masks.length > 1 ? masks[1] : masks[0];
+    const mw = personMask.width;
+    const mh = personMask.height;
+    const floats = personMask.getAsFloat32Array();
+
+    const maskCanvas = document.createElement('canvas');
+    maskCanvas.width = mw;
+    maskCanvas.height = mh;
+    const ctx = maskCanvas.getContext('2d');
+    const imgData = ctx.createImageData(mw, mh);
+    const dst = imgData.data;
+
+    let foregroundCount = 0;
+    for (let i = 0; i < floats.length; i++) {
+      // Smoothstep remap around 0.45..0.75 for crisp hair/shoulder edges without halos
+      const raw = floats[i];
+      const t = Math.max(0, Math.min(1, (raw - 0.35) / 0.45));
+      const alpha = t * t * (3 - 2 * t);
+      if (alpha > 0.5) foregroundCount++;
+
+      const p = i * 4;
+      dst[p] = 255;
+      dst[p + 1] = 255;
+      dst[p + 2] = 255;
+      dst[p + 3] = Math.round(alpha * 255);
+    }
+
+    segResult.close?.();
+
+    // If virtually no foreground person found, skip portrait blur mask
+    if (foregroundCount < floats.length * 0.02) {
+      return null;
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    return maskCanvas;
+  } catch (err) {
+    console.warn('[faceAlign] Portrait segmentation unavailable:', err);
+    return null;
+  }
 }
 
 /**
@@ -173,9 +277,6 @@ function computeSimilarityTransform(srcPts, dstPts) {
   return { a, b, tx, ty };
 }
 
-/**
- * Fallback transform if only bounding box is available
- */
 function computeBoxTransform(box) {
   const pad = 0.35;
   const cx = box.x + box.width * 0.5;
@@ -192,7 +293,6 @@ function computeBoxTransform(box) {
 
 /**
  * Extracts a 512x512 FFHQ-aligned face canvas from sourceCanvas.
- * Returns { faceCanvas, transform } where transform maps source -> 512.
  */
 export function extractAlignedFace512(sourceCanvas, detection) {
   const transform = detection.landmarks
@@ -204,7 +304,6 @@ export function extractAlignedFace512(sourceCanvas, detection) {
   faceCanvas.height = 512;
   const ctx = faceCanvas.getContext('2d');
 
-  // Mirror edge pixels cleanly by drawing a blurred/clamped base first if face nears image border
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.setTransform(transform.a, transform.b, -transform.b, transform.a, transform.tx, transform.ty);
@@ -214,10 +313,6 @@ export function extractAlignedFace512(sourceCanvas, detection) {
   return { faceCanvas, transform };
 }
 
-/**
- * Creates a cached soft-feathered elliptical mask in 512x512 space
- * so restored faces blend invisibly without hard box borders.
- */
 let cachedFeatherMask = null;
 function getFeatherMask512() {
   if (cachedFeatherMask) return cachedFeatherMask;
@@ -229,7 +324,6 @@ function getFeatherMask512() {
   const img = ctx.createImageData(512, 512);
   const data = img.data;
 
-  // Elliptical mask centered slightly lower on face oval (y=266, rx=196, ry=220)
   const cx = 256;
   const cy = 264;
   const rx = 198;
@@ -268,7 +362,6 @@ function getFeatherMask512() {
 export function blendRestoredFaceBack(targetCanvas, restored512Canvas, transform, blendStrength = 1.0) {
   if (blendStrength <= 0) return;
 
-  // Apply radial feather mask onto a temporary 512x512 composite canvas
   const feathered = document.createElement('canvas');
   feathered.width = 512;
   feathered.height = 512;
@@ -278,7 +371,6 @@ export function blendRestoredFaceBack(targetCanvas, restored512Canvas, transform
   fCtx.drawImage(getFeatherMask512(), 0, 0);
   fCtx.globalCompositeOperation = 'source-over';
 
-  // Invert similarity matrix M -> M^-1
   const { a, b, tx, ty } = transform;
   const denom = a * a + b * b || 1e-6;
   const invA = a / denom;
